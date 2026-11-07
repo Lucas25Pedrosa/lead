@@ -27,6 +27,9 @@ mismatched = [
 assert len(original) >= 250, f"Corpus original incompleto: {len(original)}"
 assert not missing, f"Chaves sem tradução: {missing}"
 assert not mismatched, f"Parâmetros incompatíveis: {mismatched}"
-assert "pt-BR" in (ROOT / "PTBRLocalization.xm").read_text(encoding="utf-8")
+localization_source = (ROOT / "PTBRLocalization.xm").read_text(encoding="utf-8")
+assert '"pt-BR"' in localization_source, "Código interno pt-BR ausente"
+assert '@"name" : @"Português"' in localization_source, "Nome do seletor inválido"
+assert 'showValue:@"Português" chevron:YES' in localization_source, "Resumo do idioma inválido"
 print(f"✅ {len(original)} chaves oficiais cobertas; {len(portuguese)} traduções presentes.")
 print("✅ Formatação de mensagens e seletor pt-BR validados.")

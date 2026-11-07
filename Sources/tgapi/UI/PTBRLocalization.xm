@@ -1,4 +1,5 @@
 #import "Headers.h"
+#import "LeadMenu.h"
 #import "LeadUIStrings.h"
 #import "LeadPTBRFeatureStrings.h"
 #import "LeadPTBRUIStrings.h"
@@ -34,6 +35,24 @@
 
 %end
 
+%hook Lead
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+  UITableViewCell *cell = %orig;
+
+  // Lead's upstream language-name lookup does not contain pt-BR.
+  // Localize only the language summary, leaving all original code untouched.
+  if (indexPath.section == 2 && indexPath.row == 1 &&
+      [[[NSUserDefaults standardUserDefaults] stringForKey:@"LeadLanguage"] isEqualToString:@"pt-BR"] &&
+      [cell isKindOfClass:[LeadCell class]]) {
+    [(LeadCell *)cell showValue:@"Português" chevron:YES];
+  }
+
+  return cell;
+}
+
+%end
+
 %hook LanguageSelector
 
 - (void)viewDidLoad {
@@ -53,7 +72,7 @@
   NSMutableArray *languages = [current mutableCopy];
   NSDictionary *portuguese = @{
     @"code" : @"pt-BR",
-    @"name" : @"Português (Brasil)",
+    @"name" : @"Português",
     @"flag" : @"🇧🇷"
   };
 

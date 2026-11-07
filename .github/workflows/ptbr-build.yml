@@ -38,7 +38,8 @@ jobs:
           test -f Sources/tgapi/UI/LeadPTBRUIStrings.h
           test -f Sources/tgapi/UI/LeadPTBR203Strings.h
           grep -q 'pt-BR' Sources/tgapi/UI/PTBRLocalization.xm
-          grep -q 'Português (Brasil)' Sources/tgapi/UI/PTBRLocalization.xm
+          grep -Fq '@"name" : @"Português"' Sources/tgapi/UI/PTBRLocalization.xm
+          grep -Fq 'showValue:@"Português" chevron:YES' Sources/tgapi/UI/PTBRLocalization.xm
           python3 tools/validate_ptbr.py
 
       - name: Build Lead
