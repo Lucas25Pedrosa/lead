@@ -22,6 +22,14 @@ jobs:
           sdks-src: waruhachi/sdks
           sdks-branch: main
 
+      - name: Install packaging dependency
+        shell: bash
+        run: |
+          if ! command -v dpkg-deb >/dev/null 2>&1; then
+            brew install dpkg
+          fi
+          command -v dpkg-deb
+
       - name: Validate PT-BR source
         shell: bash
         run: |
