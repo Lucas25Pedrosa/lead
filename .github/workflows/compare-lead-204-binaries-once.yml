@@ -1,0 +1,134 @@
+name: One-time compare Lead 2.0.4 official vs PT-BR binaries
+on:
+  push:
+    branches: [pt-br-2.0.4]
+    paths:
+      - .github/workflows/compare-lead-204-binaries-once.yml
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download validated original and translated build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/lead-compare
+          gh run download 47516767360 -R Lucas25Pedrosa/lead -n Lead-2.0.4-PTBR -D /tmp/lead-compare/build
+          find /tmp/lead-compare/build -type f | sort
+          PTBR=$(find /tmp/lead-compare/build -type f -name 'Lead.dylib' -print -quit)
+          test -n "$PTBR"
+          cp "$PTBR" /tmp/lead-compare/ptbr.dylib
+          curl --fail --location --retry 3 --silent --show-error \
+            https://github.com/w3ltyyy/lead/releases/download/v2.0.4/Lead.dylib \
+            --output /tmp/lead-compare/official.dylib
+          echo "3213d452ac420321af0be3cf158b2589a1e7a46a9f25eea7382a548f51f4883d  /tmp/lead-compare/official.dylib" | sha256sum -c -
+          echo "4201610e7e1e7f5a64fa51e9defbfdd97aa5ff9e4de763d39a02b284b5bfd9c5  /tmp/lead-compare/ptbr.dylib" | sha256sum -c -
+          ls -lh /tmp/lead-compare/*.dylib
+      - name: Compare Mach-O slices, dependencies, sections, exports, imports and PT-BR markers
+        shell: bash
+        run: |
+          cat > /tmp/lead-compare/check.py <<'PY'
+          import hashlib, json, struct
+          from pathlib import Path
+          roots={"official":Path("/tmp/lead-compare/official.dylib"),"ptbr":Path("/tmp/lead-compare/ptbr.dylib")}
+          def sectname(b): return b.split(b"\0",1)[0].decode("utf-8","replace")
+          def parse(path):
+              raw=path.read_bytes()
+              assert struct.unpack_from(">I",raw,0)[0] == 0xCAFEBABE
+              nfat=struct.unpack_from(">I",raw,4)[0]
+              slices={}
+              for i in range(nfat):
+                  cputype,subtype,base,size,align=struct.unpack_from(">IIIII",raw,8+i*20)
+                  key="arm64e" if (subtype&0xff)==2 else "arm64"
+                  magic,cpu,sub,filetype,ncmds,sizecmds,flags,reserved=struct.unpack_from("<IiiIIIII",raw,base)
+                  assert magic == 0xFEEDFACF and base+size<=len(raw)
+                  cursor=base+32
+                  deps=[]; sections={}; segment_names=[]; symtab=None; uuid=None; cmds=[]
+                  for n in range(ncmds):
+                      cmd,cmdsize=struct.unpack_from("<II",raw,cursor)
+                      assert cmdsize>=8 and cursor+cmdsize<=base+32+sizecmds
+                      cmds.append(cmd)
+                      if cmd in (0xC,0x18,0x80000018,0x8000001F,0x1f):
+                          str_off=struct.unpack_from("<I",raw,cursor+8)[0]
+                          deps.append([hex(cmd),sectname(raw[cursor+str_off:cursor+cmdsize])])
+                      if cmd==0x1B:uuid=raw[cursor+8:cursor+24].hex()
+                      if cmd==0x02:symtab=struct.unpack_from("<IIII",raw,cursor+8)
+                      if cmd==0x19:
+                          seg=sectname(raw[cursor+8:cursor+24])
+                          nsects=struct.unpack_from("<I",raw,cursor+64)[0]
+                          segment_names.append(seg)
+                          for k in range(nsects):
+                              sc=cursor+72+80*k
+                              sname=sectname(raw[sc:sc+16])
+                              ssize=struct.unpack_from("<Q",raw,sc+40)[0]
+                              soff=struct.unpack_from("<I",raw,sc+48)[0]
+                              sections[seg+","+sname]={"size":ssize,"offset":soff}
+                      cursor+=cmdsize
+                  symbols=set();extern=set();symbols_def=set();symbols_undef=set()
+                  if symtab:
+                      symoff,nsyms,stroff,strsize=symtab
+                      for k in range(nsyms):
+                          stx,typ,sec,desc,val=struct.unpack_from("<IBBHQ",raw,base+symoff+k*16)
+                          if stx>=strsize:continue
+                          name=sectname(raw[base+stroff+stx:base+stroff+strsize])
+                          if not name:continue
+                          symbols.add(name)
+                          if typ&1:extern.add(name)
+                          if (typ&0xe)==0:symbols_undef.add(name)
+                          elif (typ&0xe)==0xe:symbols_def.add(name)
+                  slices[key]=dict(cpu=cputype,subtype=subtype,filesize=size,ncmds=ncmds,flags=hex(flags),
+                                   uuid=uuid,dylibs=deps,sections=sections,segment_names=segment_names,
+                                   symbols=sorted(symbols),extern=sorted(extern),
+                                   defined=sorted(symbols_def),undefined=sorted(symbols_undef))
+              return dict(sha256=hashlib.sha256(raw).hexdigest(),size=len(raw),slices=slices,
+                          ptbr_utf8=b"pt-BR" in raw,ptbr_utf16=("Português".encode("utf-16le") in raw or "Português".encode("utf-16be") in raw),
+                          ptbr_hooks=b"PTBRLocalization" in raw)
+          data={key:parse(val) for key,val in roots.items()}
+          report={"files":{k:{"sha256":v["sha256"],"size":v["size"],"ptbr_utf8":v["ptbr_utf8"],"ptbr_utf16":v["ptbr_utf16"],"ptbr_hooks":v["ptbr_hooks"]} for k,v in data.items()}}
+          for arch in ("arm64","arm64e"):
+              a=data["official"]["slices"][arch]; b=data["ptbr"]["slices"][arch]
+              ads=set(tuple(z) for z in a["dylibs"]);bds=set(tuple(z) for z in b["dylibs"])
+              p={}
+              for key in ("symbols","extern","defined","undefined"):
+                  sa,sb=set(a[key]),set(b[key])
+                  p[key+"_count"]=[len(sa),len(sb)]
+                  p[key+"_added"]=sorted(sb-sa)[:100]
+                  p[key+"_removed"]=sorted(sa-sb)[:100]
+                  p[key+"_added_total"]=len(sb-sa);p[key+"_removed_total"]=len(sa-sb)
+              names=set(a["sections"])|set(b["sections"])
+              changed=[{"section":k,"official":a["sections"].get(k,{}).get("size"),"ptbr":b["sections"].get(k,{}).get("size")} for k in sorted(names) if a["sections"].get(k,{}).get("size")!=b["sections"].get(k,{}).get("size")]
+              report[arch]={
+                  "size":[a["filesize"],b["filesize"]],"ncmds":[a["ncmds"],b["ncmds"]],
+                  "flags":[a["flags"],b["flags"]],
+                  "dylibs_equal":ads==bds,"dylibs_added":sorted(map(list,bds-ads)),
+                  "dylibs_removed":sorted(map(list,ads-bds)),"dylibs":a["dylibs"],
+                  "section_count":[len(a["sections"]),len(b["sections"])],
+                  "sections_only_official":sorted(set(a["sections"])-set(b["sections"])),
+                  "sections_only_ptbr":sorted(set(b["sections"])-set(a["sections"])),
+                  "sections_with_size_changes":changed,
+                  **p}
+          Path("/tmp/lead-compare/report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          compact={key:{k:v for k,v in val.items() if not k.endswith("_added") and not k.endswith("_removed") and k not in ("dylibs",)} if key in ("arm64","arm64e") else val for key,val in report.items()}
+          print("=== COMPARISON SUMMARY ===")
+          print(json.dumps(compact,ensure_ascii=False,indent=2))
+          print("=== SYMBOL ADDED ARM64 ===",json.dumps(report["arm64"]["defined_added"],ensure_ascii=False))
+          print("=== SYMBOL REMOVED ARM64 ===",json.dumps(report["arm64"]["defined_removed"],ensure_ascii=False))
+          print("=== IMPORTED ADDED ARM64 ===",json.dumps(report["arm64"]["undefined_added"],ensure_ascii=False))
+          print("=== IMPORTED REMOVED ARM64 ===",json.dumps(report["arm64"]["undefined_removed"],ensure_ascii=False))
+          assert report["arm64"]["dylibs_equal"] and report["arm64e"]["dylibs_equal"],"Unexpected new framework dependency"
+          assert report["files"]["ptbr"]["ptbr_utf8"] and report["files"]["ptbr"]["ptbr_utf16"],"Portuguese language markers missing"
+          print("PASS: official and translated dylib dependency sets match for arm64/arm64e")
+          PY
+          python3 /tmp/lead-compare/check.py | tee /tmp/lead-compare/summary.log
+      - name: Upload binary comparison report
+        uses: actions/upload-artifact@v4
+        with:
+          name: lead-204-official-vs-ptbr-binary-report
+          path: |
+            /tmp/lead-compare/report.json
+            /tmp/lead-compare/summary.log
