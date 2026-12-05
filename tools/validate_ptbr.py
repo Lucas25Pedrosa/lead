@@ -32,5 +32,7 @@ localization_source = (ROOT / "PTBRLocalization.xm").read_text(encoding="utf-8")
 assert '"pt-BR"' in localization_source, "Código interno pt-BR ausente"
 assert '@"name" : @"Português"' in localization_source, "Nome do seletor inválido"
 assert 'showValue:@"Português" chevron:YES' in localization_source, "Resumo do idioma inválido"
+assert "indexPath.section == 2 && indexPath.row == 2" in localization_source, "Linha de idioma incompatível com a 2.0.4"
+assert "LeadPTBR204Strings()" in localization_source, "Traduções 2.0.4 não integradas"
 print(f"✅ {len(original)} chaves oficiais cobertas; {len(portuguese)} traduções presentes.")
 print("✅ Formatação de mensagens e seletor pt-BR validados.")
