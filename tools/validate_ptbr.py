@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Valida cobertura pt-BR e parâmetros de formatação do Lead 2.0.3."""
+"""Valida cobertura pt-BR e parâmetros de formatação do Lead 2.0.4."""
 import re
 from pathlib import Path
 
@@ -15,6 +15,7 @@ portuguese = {
     **extract("LeadPTBRUIStrings.h"),
     **extract("LeadPTBRFeatureStrings.h"),
     **extract("LeadPTBR203Strings.h"),
+    **extract("LeadPTBR204Strings.h"),
 }
 missing = sorted(set(original) - set(portuguese))
 mismatched = [
@@ -24,7 +25,7 @@ mismatched = [
     if FORMAT.findall(original[key].replace("%%", ""))
     != FORMAT.findall(portuguese[key].replace("%%", ""))
 ]
-assert len(original) >= 250, f"Corpus original incompleto: {len(original)}"
+assert len(original) >= 300, f"Corpus original incompleto: {len(original)}"
 assert not missing, f"Chaves sem tradução: {missing}"
 assert not mismatched, f"Parâmetros incompatíveis: {mismatched}"
 localization_source = (ROOT / "PTBRLocalization.xm").read_text(encoding="utf-8")

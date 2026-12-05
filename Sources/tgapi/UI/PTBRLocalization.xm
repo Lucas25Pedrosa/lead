@@ -4,6 +4,7 @@
 #import "LeadPTBRFeatureStrings.h"
 #import "LeadPTBRUIStrings.h"
 #import "LeadPTBR203Strings.h"
+#import "LeadPTBR204Strings.h"
 
 %hook LeadLocalization
 
@@ -21,6 +22,7 @@
   [merged addEntriesFromDictionary:LeadPTBRUIStrings()];
   [merged addEntriesFromDictionary:LeadPTBRFeatureStrings()];
   [merged addEntriesFromDictionary:LeadPTBR203Strings()];
+  [merged addEntriesFromDictionary:LeadPTBR204Strings()];
 
   // `strings` is private in LeadLocalization.m; KVC keeps this PT-BR layer
   // isolated from the upstream implementation and easier to rebase.
@@ -42,7 +44,7 @@
 
   // Lead's upstream language-name lookup does not contain pt-BR.
   // Localize only the language summary, leaving all original code untouched.
-  if (indexPath.section == 2 && indexPath.row == 1 &&
+  if (indexPath.section == 2 && indexPath.row == 2 &&
       [[[NSUserDefaults standardUserDefaults] stringForKey:@"LeadLanguage"] isEqualToString:@"pt-BR"] &&
       [cell isKindOfClass:[LeadCell class]]) {
     [(LeadCell *)cell showValue:@"Português" chevron:YES];

@@ -1,17 +1,15 @@
-# Lead 2.0.3 — Português (Brasil) 🇧🇷
+# Lead 2.0.4 — Português (Brasil) 🇧🇷
 
-Esta branch parte da tag oficial **v2.0.3** da [Lead](https://github.com/w3ltyyy/lead/releases/tag/v2.0.3) e preserva a implementação da tradução em arquivos próprios.
+Branch baseada no código-fonte oficial da [Lead v2.0.4 (build 123)](https://github.com/w3ltyyy/lead/releases/tag/v2.0.4), com a camada brasileira preservada em arquivos próprios.
 
-- Idioma nativo: `pt-BR` (interno); nome exibido: **Português** 🇧🇷.
-- Biblioteca gerada: **uma única `Lead.dylib` com tradução integrada**.
-- Tradução de recursos: `Sources/tgapi/UI/LeadPTBRFeatureStrings.h` (92 chaves).
-- Tradução de menus: `Sources/tgapi/UI/LeadPTBRUIStrings.h` (135 chaves).
-- Tradução das adições 2.0.2/2.0.3: `Sources/tgapi/UI/LeadPTBR203Strings.h` (39 chaves).
-- `PTBRLocalization.xm` integra as três tabelas na seleção nativa de idiomas e mostra **Português** no seletor e no resumo do menu principal, sem alterar `Lead.m`.
-- Corrigidos textos do diagnóstico para manter os parâmetros `%ld`, `%d` e `%@`.
-- `tools/validate_ptbr.py` verifica cobertura e formatação antes da compilação.
-- O workflow **Build Lead PT-BR** compila nesta branch `pt-br-2.0.3`.
+- **Idioma:** `pt-BR`, exibido como **Português** 🇧🇷 no seletor e no menu.
+- **Binário:** uma única `Lead.dylib`, sem `LeadPTBR.dylib` extra.
+- **Base oficial:** todas as mudanças da v2.0.4, incluindo Anti-Revoke por tipo de conversa, exceções por chat, preservação de histórico apagado para ambos, notificações de exclusão, integração de App Groups e proteção contra Rust MTProto.
+- **Tradução herdada:** `LeadPTBRFeatureStrings.h`, `LeadPTBRUIStrings.h` e `LeadPTBR203Strings.h`.
+- **Tradução 2.0.4:** `LeadPTBR204Strings.h` acrescenta 51 strings oficiais novas, preservando os parâmetros de formatação.
+- **Integração:** `PTBRLocalization.xm` mantém o código original intacto, com a linha de idioma atualizada para seção 2/linha 2 na versão 2.0.4.
+- **Validação:** `tools/validate_ptbr.py` compara a cobertura e os parâmetros de formatação; `.github/workflows/ptbr-build.yml` executa a compilação em macOS com Theos.
 
-As branches anteriores `main` e `pt-br` estão preservadas. Não substituir a fórmula Lead 2.0.2 no Bot Injector antes dos testes reais no Telegram e Swiftgram.
+A branch `pt-br-2.0.3` e as versões anteriores permanecem preservadas. A fórmula experimental atual do injector também não é alterada até validar o novo binário.
 
-O repositório upstream não apresenta arquivo de licença explícito. É preciso esclarecer os direitos de redistribuição antes de publicar binários personalizados.
+O upstream não apresenta arquivo de licença explícito; os direitos de redistribuição devem ser esclarecidos antes de publicar binários personalizados.

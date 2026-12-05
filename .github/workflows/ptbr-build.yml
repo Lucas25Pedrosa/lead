@@ -2,7 +2,7 @@ name: Build Lead PT-BR
 
 on:
   push:
-    branches: [pt-br-2.0.3]
+    branches: [pt-br-2.0.4]
   workflow_dispatch:
 
 permissions:
@@ -37,6 +37,7 @@ jobs:
           test -f Sources/tgapi/UI/LeadPTBRFeatureStrings.h
           test -f Sources/tgapi/UI/LeadPTBRUIStrings.h
           test -f Sources/tgapi/UI/LeadPTBR203Strings.h
+          test -f Sources/tgapi/UI/LeadPTBR204Strings.h
           grep -q 'pt-BR' Sources/tgapi/UI/PTBRLocalization.xm
           grep -Fq '@"name" : @"Português"' Sources/tgapi/UI/PTBRLocalization.xm
           grep -Fq 'showValue:@"Português" chevron:YES' Sources/tgapi/UI/PTBRLocalization.xm
@@ -53,7 +54,7 @@ jobs:
       - name: Upload PT-BR build
         uses: actions/upload-artifact@v4
         with:
-          name: Lead-2.0.3-PTBR
+          name: Lead-2.0.4-PTBR
           path: |
             packages/Lead.dylib
             packages/*.deb
