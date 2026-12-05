@@ -8,6 +8,8 @@ permissions:
 on:
     pull_request:
     workflow_dispatch:
+    push:
+        branches: [official-build-20261205]
 
 jobs:
     build:
@@ -30,6 +32,12 @@ jobs:
             - name: Build packages
               shell: bash
               run: make clean package FINALPACKAGE=1
+
+            - name: Validate compiled dylib
+              shell: bash
+              run: |
+                  python3 tools/preflight.py --dylib packages/Lead.dylib --release none
+                  shasum -a 256 packages/Lead.dylib
 
             - name: Upload packages
               uses: actions/upload-artifact@v4
