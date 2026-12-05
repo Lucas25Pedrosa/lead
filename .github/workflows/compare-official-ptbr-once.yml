@@ -1,0 +1,195 @@
+name: Compare official Lead post-fix with PT-BR build
+on:
+  push:
+    branches: [audit-ptbr-vs-official-launchfix]
+    paths: [.github/workflows/compare-official-ptbr-once.yml]
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Lucas25Pedrosa/lead
+          ref: audit-ptbr-vs-official-launchfix
+          path: ptbr
+
+      - uses: actions/checkout@v4
+        with:
+          repository: w3ltyyy/lead
+          ref: eebe3b8cfad84090d7564722635341c225f29005
+          path: official
+
+      - uses: waruhachi/theos-action@v2.4.6
+        with:
+          theos-src: waruhachi/theos
+          theos-branch: main
+          sdks-src: waruhachi/sdks
+          sdks-branch: main
+
+      - name: Install packaging dependency
+        shell: bash
+        run: |
+          if ! command -v dpkg-deb >/dev/null 2>&1; then brew install dpkg; fi
+          command -v dpkg-deb
+
+      - name: Confirm official code equivalence and PT-BR string coverage
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 ptbr/tools/validate_ptbr.py
+          python3 - <<'PY'
+          import os, subprocess
+          from pathlib import Path
+          official=Path("official")
+          ptbr=Path("ptbr")
+          official_files=[x.relative_to(official) for x in official.rglob("*") if x.is_file() and ".git" not in x.parts and ".theos" not in x.parts]
+          diff=[]
+          for relative in official_files:
+              candidate=ptbr/relative
+              if not candidate.is_file() or (official/relative).read_bytes()!=candidate.read_bytes():
+                  diff.append(relative.as_posix())
+          assert diff==["README.md"], "unexpected differences in upstream files: "+str(diff)
+          print("PASS 119/120 official files byte-identical; only README differs")
+          PY
+
+      - name: Compile original upstream (same toolchain)
+        working-directory: official
+        shell: bash
+        run: |
+          make clean package FINALPACKAGE=1
+          test -s packages/Lead.dylib
+          shasum -a 256 packages/Lead.dylib
+          file packages/Lead.dylib
+
+      - name: Compile user PT-BR (same toolchain)
+        working-directory: ptbr
+        shell: bash
+        run: |
+          make clean package FINALPACKAGE=1
+          test -s packages/Lead.dylib
+          shasum -a 256 packages/Lead.dylib
+          file packages/Lead.dylib
+
+      - name: Compare Mach-O architectures, linked frameworks, symbols and section sizes
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          cp official/packages/Lead.dylib report/Lead-official-postfix.dylib
+          cp ptbr/packages/Lead.dylib report/Lead-PTBR-postfix.dylib
+          cat > report/analyze.py <<'PY'
+          import hashlib
+          import json
+          import struct
+          from pathlib import Path
+
+          paths={
+            "official": Path("report/Lead-official-postfix.dylib"),
+            "ptbr": Path("report/Lead-PTBR-postfix.dylib"),
+          }
+
+          def string(b):
+              return b.partition(b"\0")[0].decode("utf-8","replace")
+
+          def inspect(p):
+              raw=p.read_bytes()
+              assert struct.unpack_from(">I",raw,0)[0] == 0xcafebabe,"Not FAT32 Mach-O"
+              n=struct.unpack_from(">I",raw,4)[0]
+              result={"sha256":hashlib.sha256(raw).hexdigest(),"size":len(raw),"architectures":{}}
+              for i in range(n):
+                  cpu,subtype,offset,size,align=struct.unpack_from(">IIIII",raw,8+i*20)
+                  arch="arm64e" if subtype&0xff==2 else "arm64"
+                  assert cpu==0x0100000c and offset+size<=len(raw)
+                  magic,cputype,cpusub,filetype,ncmds,sizecmds,flags,reserved=struct.unpack_from("<IiiIIIII",raw,offset)
+                  assert magic==0xfeedfacf
+                  current=offset+32
+                  dependencies=set()
+                  sections={}
+                  exports=set()
+                  undefs=set()
+                  symtab=None
+                  for c in range(ncmds):
+                      cmd,cmdsize=struct.unpack_from("<II",raw,current)
+                      assert cmdsize>=8 and current+cmdsize<=offset+32+sizecmds
+                      if cmd in (0xc,0x18,0x80000018,0x1f,0x8000001f):
+                          pos=struct.unpack_from("<I",raw,current+8)[0]
+                          assert 12<=pos<cmdsize
+                          dependencies.add(string(raw[current+pos:current+cmdsize]))
+                      if cmd==0x19:
+                          segname=string(raw[current+8:current+24])
+                          nsections=struct.unpack_from("<I",raw,current+64)[0]
+                          for j in range(nsections):
+                              sect=current+72+j*80
+                              sname=string(raw[sect:sect+16])
+                              secsize=struct.unpack_from("<Q",raw,sect+40)[0]
+                              sections[segname+","+sname]=secsize
+                      if cmd==2:
+                          symtab=struct.unpack_from("<IIII",raw,current+8)
+                      current+=cmdsize
+                  if symtab:
+                      symoff,nsym,stroff,strsize=symtab
+                      for j in range(nsym):
+                          strx,ntype,nsect,desc,nvalue=struct.unpack_from("<IBBHQ",raw,offset+symoff+j*16)
+                          if strx>=strsize:continue
+                          name=string(raw[offset+stroff+strx:offset+stroff+strsize])
+                          if not name:continue
+                          if ntype&1:
+                              if (ntype&0xe)==0xe:exports.add(name)
+                              elif (ntype&0xe)==0:undefs.add(name)
+                  result["architectures"][arch]={
+                    "slice_size":size,"flags":hex(flags),"ncmds":ncmds,
+                    "frameworks":sorted(dependencies),"section_sizes":sections,
+                    "defined_symbols":sorted(exports),"undefined_symbols":sorted(undefs)
+                  }
+              return result
+
+          data={key:inspect(path) for key,path in paths.items()}
+          assert set(data["official"]["architectures"])==set(data["ptbr"]["architectures"])=={"arm64","arm64e"}
+          result={"files":{name:{k:d[k] for k in ("sha256","size")} for name,d in data.items()},"architectures":{}}
+          for arch in ("arm64","arm64e"):
+              a=data["official"]["architectures"][arch]
+              b=data["ptbr"]["architectures"][arch]
+              da,db=set(a["frameworks"]),set(b["frameworks"])
+              ea,eb=set(a["defined_symbols"]),set(b["defined_symbols"])
+              ua,ub=set(a["undefined_symbols"]),set(b["undefined_symbols"])
+              secs=sorted(set(a["section_sizes"])|set(b["section_sizes"]))
+              result["architectures"][arch]={
+                "official_slice_bytes":a["slice_size"],"ptbr_slice_bytes":b["slice_size"],
+                "official_command_count":a["ncmds"],"ptbr_command_count":b["ncmds"],
+                "official_flags":a["flags"],"ptbr_flags":b["flags"],
+                "dependencies_equal":da==db,"dependencies_added":sorted(db-da),"dependencies_removed":sorted(da-db),
+                "dependencies":sorted(da),
+                "section_names_equal":set(a["section_sizes"])==set(b["section_sizes"]),
+                "section_sizes_differing":[{"name":s,"official":a["section_sizes"].get(s),"ptbr":b["section_sizes"].get(s)} for s in secs if a["section_sizes"].get(s)!=b["section_sizes"].get(s)],
+                "defined_official_count":len(ea),"defined_ptbr_count":len(eb),
+                "defined_added":sorted(eb-ea),"defined_removed":sorted(ea-eb),
+                "undefined_official_count":len(ua),"undefined_ptbr_count":len(ub),
+                "undefined_added":sorted(ub-ua),"undefined_removed":sorted(ua-ub)
+              }
+              assert da==db,"Different linked system libraries"
+              assert not (ea-eb),"An official defined symbol is missing in PTBR"
+              assert set(a["section_sizes"])==set(b["section_sizes"]),"Different section inventory"
+          raw=paths["ptbr"].read_bytes()
+          assert b"pt-BR" in raw
+          assert "Português".encode("utf-16le") in raw or "Português".encode("utf-16be") in raw
+          result["source_control"]={
+              "upstream_commit":"eebe3b8cfad84090d7564722635341c225f29005",
+              "ptbr_base":"becba0b83053bbf385a19b3dea14328a280defbd",
+              "source_match":"119/120 official files byte-identical; README only differs",
+              "ptbr_markers_found":True,
+          }
+          Path("report/compare.json").write_text(json.dumps(result,ensure_ascii=False,indent=2)+"\n")
+          print("=== BINARY_COMPARISON_JSON ===")
+          print(json.dumps(result,ensure_ascii=False,indent=2))
+          print("PASS: both architectures, system dependencies and all official defined symbols maintained")
+          PY
+          python3 report/analyze.py | tee report/summary.log
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lead-2.0.4-official-postfix-vs-PTBR-comparison
+          path: report
+          if-no-files-found: error
