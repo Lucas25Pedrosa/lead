@@ -835,10 +835,17 @@ static NSData *stripIosRestrictionRules(NSData *data) {
 
 %end // NetworkHooks
 
-// Screenshot notification handling is isolated from the network and extension hooks.
+// Screenshot notification handling: cached preference, kept outside hot hooks.
+static int sLeadScreenshotNoticeEnabled = 0;
+
+static void LeadRefreshScreenshotNoticePreference(void) {
+  BOOL enabled = [[NSUserDefaults standardUserDefaults] boolForKey:kDisableScreenshotNotification];
+  __atomic_store_n(&sLeadScreenshotNoticeEnabled, enabled ? 1 : 0, __ATOMIC_RELAXED);
+}
+
 static BOOL LeadIsScreenshotNotice(NSNotificationName name) {
-  return [name isEqualToString:UIApplicationUserDidTakeScreenshotNotification] &&
-         [[NSUserDefaults standardUserDefaults] boolForKey:kDisableScreenshotNotification];
+  return __atomic_load_n(&sLeadScreenshotNoticeEnabled, __ATOMIC_RELAXED) &&
+         [name isEqualToString:UIApplicationUserDidTakeScreenshotNotification];
 }
 
 %group ScreenshotNoticeHooks
@@ -848,22 +855,12 @@ static BOOL LeadIsScreenshotNotice(NSNotificationName name) {
 - (void)postNotificationName:(NSNotificationName)name
                       object:(id)object
                     userInfo:(NSDictionary *)userInfo {
-  if (LeadIsScreenshotNotice(name)) {
-    if ([TLParser diagEnabled]) {
-      [TLParser diagLog:@"SCREENSHOT local event suppressed"];
-    }
-    return;
-  }
+  if (LeadIsScreenshotNotice(name)) return;
   %orig;
 }
 
 - (void)postNotification:(NSNotification *)notification {
-  if (LeadIsScreenshotNotice(notification.name)) {
-    if ([TLParser diagEnabled]) {
-      [TLParser diagLog:@"SCREENSHOT local event suppressed"];
-    }
-    return;
-  }
+  if (LeadIsScreenshotNotice(notification.name)) return;
   %orig;
 }
 
@@ -922,6 +919,21 @@ extern "C" BOOL LeadSendRawRequest(NSData *payload, void (^done)(NSData *result,
     return;
   }
 
+  // Read defaults before installing the hooks and refresh the cached flag only on settings changes.
+  LeadRefreshScreenshotNoticePreference();
+  NSNotificationCenter *screenshotCenter = [NSNotificationCenter defaultCenter];
+  [screenshotCenter addObserverForName:NSUserDefaultsDidChangeNotification
+                                object:[NSUserDefaults standardUserDefaults]
+                                 queue:nil
+                            usingBlock:^(__unused NSNotification *note) {
+    LeadRefreshScreenshotNoticePreference();
+  }];
+  [screenshotCenter addObserverForName:@"LeadSettingsDidChangeNotification"
+                                object:nil
+                                 queue:nil
+                            usingBlock:^(__unused NSNotification *note) {
+    LeadRefreshScreenshotNoticePreference();
+  }];
   %init(ScreenshotNoticeHooks);
 
   // The extension reads what the app last wrote, and hands back what it saw.
