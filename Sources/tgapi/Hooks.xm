@@ -835,6 +835,42 @@ static NSData *stripIosRestrictionRules(NSData *data) {
 
 %end // NetworkHooks
 
+// Screenshot notification handling is isolated from the network and extension hooks.
+static BOOL LeadIsScreenshotNotice(NSNotificationName name) {
+  return [name isEqualToString:UIApplicationUserDidTakeScreenshotNotification] &&
+         [[NSUserDefaults standardUserDefaults] boolForKey:kDisableScreenshotNotification];
+}
+
+%group ScreenshotNoticeHooks
+
+%hook NSNotificationCenter
+
+- (void)postNotificationName:(NSNotificationName)name
+                      object:(id)object
+                    userInfo:(NSDictionary *)userInfo {
+  if (LeadIsScreenshotNotice(name)) {
+    if ([TLParser diagEnabled]) {
+      [TLParser diagLog:@"SCREENSHOT local event suppressed"];
+    }
+    return;
+  }
+  %orig;
+}
+
+- (void)postNotification:(NSNotification *)notification {
+  if (LeadIsScreenshotNotice(notification.name)) {
+    if ([TLParser diagEnabled]) {
+      [TLParser diagLog:@"SCREENSHOT local event suppressed"];
+    }
+    return;
+  }
+  %orig;
+}
+
+%end
+
+%end // ScreenshotNoticeHooks
+
 
 // Sends a request of Lead's own through the connection Telegram already has, on the
 // account that made the last request. NO when nothing has been sent yet.
@@ -885,6 +921,8 @@ extern "C" BOOL LeadSendRawRequest(NSData *payload, void (^done)(NSData *result,
   if (inExtension) {
     return;
   }
+
+  %init(ScreenshotNoticeHooks);
 
   // The extension reads what the app last wrote, and hands back what it saw.
   void (^sync)(NSNotification *) = ^(__unused NSNotification *note) {

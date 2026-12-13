@@ -471,7 +471,12 @@ void handleChannelsReadReceipt(MTRequest *request, NSData *payload) {
 
 void handleSendScreenshotNotification(MTRequest *request, NSData *payload) {
 	if ([[NSUserDefaults standardUserDefaults] boolForKey:kDisableScreenshotNotification]) {
-		request.fakeData = boolTrue();
+		// messages.sendScreenshotNotification returns Updates, not Bool.
+		const uint8_t bytes[] = {0x7E, 0xAF, 0x17, 0xE3}; // updatesTooLong#e317af7e
+		request.fakeData = [NSData dataWithBytes:bytes length:sizeof(bytes)];
+		if ([TLParser diagEnabled]) {
+			[TLParser diagLog:@"SCREENSHOT RPC response substituted (Updates)"];
+		}
 	}
 }
 
