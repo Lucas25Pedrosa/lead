@@ -30,6 +30,14 @@
 
 <br>
 
+## Localization and releases in this fork
+
+The [language resources](Lead.bundle/) and the [Brazilian Portuguese companion workflow](.github/workflows/lead-ptbr-addon.yml) have separate release paths. A successful companion build does not establish which translations are present in a particular app build.
+
+For a translation issue, include the screen, selected language, original wording, proposed wording and the tested revision. Keep placeholders intact and crop private messages out of screenshots.
+
+**Maintainer note.** Publishing a release triggers the [package workflow](.github/workflows/build.yml). Its cleanup step removes the previous release and tag named `release`. Review the target before publishing. The [IPA workflow](.github/workflows/ipa.yml) runs separately by manual dispatch.
+
 ## 📸 A quick look
 
 <table align="center">
